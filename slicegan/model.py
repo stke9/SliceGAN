@@ -5,6 +5,7 @@ import torch.backends.cudnn as cudnn
 import torch.optim as optim
 import time
 import matplotlib
+import intel_extension_for_pytorch as ipex
 
 def train(pth, imtype, datatype, real_data, Disc, Gen, nc, l, nz, sf):
     """
@@ -33,23 +34,24 @@ def train(pth, imtype, datatype, real_data, Disc, Gen, nc, l, nz, sf):
     ## Constants for NNs
     matplotlib.use('Agg')
     ngpu = 1
-    num_epochs = 30
+    num_epochs = 100
 
     # batch sizes
-    batch_size = 32
+    batch_size = 8
     D_batch_size = 8
     # optimiser params for G and D
     lrg = 0.0001
     lrd = 0.0001
-    beta1 = 0
-    beta2 = 0.9
+    beta1 = 0.9
+    beta2 = 0.99
     Lambda = 10
     critic_iters = 5
     cudnn.benchmark = True
     workers = 0
     lz = 4
     ##Dataloaders for each orientation
-    device = torch.device("cuda:0" if(torch.cuda.is_available() and ngpu > 0) else "cpu")
+    # device = torch.device("cuda:0" if(torch.cuda.is_available() and ngpu > 0) else "cpu")
+    device = "cpu"
     print(device, " will be used.\n")
 
     # D trained using different data for x, y and z directions
@@ -62,18 +64,18 @@ def train(pth, imtype, datatype, real_data, Disc, Gen, nc, l, nz, sf):
 
     # Create the Genetator network
     netG = Gen().to(device)
-    if ('cuda' in str(device)) and (ngpu > 1):
-        netG = nn.DataParallel(netG, list(range(ngpu)))
     optG = optim.Adam(netG.parameters(), lr=lrg, betas=(beta1, beta2))
-
+    netG, optG = ipex.optimize(netG, optimizer=optG)
     # Define 1 Discriminator and optimizer for each plane in each dimension
     netDs = []
     optDs = []
     for i in range(3):
         netD = Disc()
-        netD = (nn.DataParallel(netD, list(range(ngpu)))).to(device)
+        netD = netD.to(device)
+        optD = optim.Adam(netD.parameters(), lr=lrd, betas=(beta1, beta2))
+        netD, optD = ipex.optimize(netD, optimizer=optD)
         netDs.append(netD)
-        optDs.append(optim.Adam(netDs[i].parameters(), lr=lrd, betas=(beta1, beta2)))
+        optDs.append(optD)
 
     disc_real_log = []
     disc_fake_log = []
